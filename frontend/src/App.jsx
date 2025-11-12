@@ -28,6 +28,8 @@ import AvaliarInscricao from './pages/AvaliarInscricao';
 import FecharEdital from './pages/FecharEdital';
 import VerificarStatusInscricoes from './pages/VerificarStatus';
 import Perfil from './pages/Perfil';
+import ListarASEs from './pages/ListarASEs';
+import RealizarASE from './pages/RealizarASE';
 
 import Header from './components/Header';
 import Footer from './components/Footer';
@@ -75,6 +77,9 @@ function App() {
           <Route path="/realizar-inscricao/:id" element={<ProtectedRoute element={<RealizarInscricao />} />} />
 
           <Route path="/cancelar-inscricao" element={<ProtectedRoute element={<CancelarInscricao />} />} />
+
+          <Route path="/avaliacao-socioeconomica" element={<ProtectedRoute element={<ListarASEs />} />} />
+          <Route path="/avaliacao-socioeconomica/:id" element={<ProtectedRoute element={<RealizarASE />} />} />
 
           <Route path="/avaliar-inscricao" element={<ProtectedRoute element={<ListarInscricoes />} />} />
           <Route path="/avaliar-inscricao/:id" element={<ProtectedRoute element={<AvaliarInscricao />} />} />

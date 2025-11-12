@@ -7,36 +7,50 @@ const Documento = require('../models/Documento');
 const { calcularPontuacaoInscricao } = require('../utils/calcularPontuacaoInscricao');
 const { calcularNotaMaximaPossivel } = require('../utils/calculoPontuacao');
 
-
 // Listar editais disponíveis para inscrição
 router.get('/disponiveis', async (req, res) => {
-    try {
-        const dataAtual = new Date();
-
-        // Pegar usuarioId
-        const usuarioId = req.query.usuarioId || req.headers['usuarioid'];
-        if (!usuarioId) {
-            return res.status(400).json({ error: 'usuarioId é obrigatório' });
-        }
-
-        // Buscar IDs dos editais em que o usuário já se inscreveu
-        const inscricoesUsuario = await Inscricao.find({ usuarioId }).select('editalId').lean();
-        const editaisInscritosIds = inscricoesUsuario.map(i => i.editalId.toString());
-
-        // Buscar editais disponíveis, excluindo os que o usuário já está inscrito
-        const editaisDisponiveis = await Edital.find({
-            data_inicio_inscricao: { $lte: dataAtual },
-            data_fim_inscricao: { $gte: dataAtual },
-            _id: { $nin: editaisInscritosIds }
-        });
-
-        res.json(editaisDisponiveis);
-
-    } catch (error) {
-        console.error('Erro ao buscar editais disponíveis:', error);
-        res.status(500).json({ error: 'Erro ao buscar editais disponíveis' });
+  try {
+    const dataAtual = new Date();
+    const usuarioId = req.query.usuarioId || req.headers['usuarioid'];
+    if (!usuarioId) {
+      return res.status(400).json({ error: 'usuarioId é obrigatório' });
     }
+
+    // Buscar usuário para obter status da Avaliação Socioeconômica
+    const usuario = await Usuario.findById(usuarioId).select('avaliacaoSocioeconomica');
+
+    // Buscar IDs dos editais em que o usuário já se inscreveu
+    const inscricoesUsuario = await Inscricao.find({ usuarioId }).select('editalId').lean();
+    const editaisInscritosIds = inscricoesUsuario.map(i => i.editalId.toString());
+
+    // Buscar editais disponíveis (não inscritos e dentro do prazo)
+    const editaisDisponiveis = await Edital.find({
+      data_inicio_inscricao: { $lte: dataAtual },
+      data_fim_inscricao: { $gte: dataAtual },
+      _id: { $nin: editaisInscritosIds }
+    }).lean();
+
+    // Verifica se o usuário tem ASE avaliada
+    const aseFeita = usuario?.avaliacaoSocioeconomica?.status === 'avaliado';
+
+    // Adiciona o campo esperado pelo frontend
+    const editaisComASE = editaisDisponiveis.map(edital => ({
+      ...edital,
+      avaliacaoSocioeconomicaFeita: aseFeita
+    }));
+
+    // Retornar editais + status ASE do usuário
+    res.json({
+      editais: editaisComASE,
+      avaliacaoSocioeconomica: usuario?.avaliacaoSocioeconomica || { status: 'nao_iniciado' }
+    });
+
+  } catch (error) {
+    console.error('Erro ao buscar editais disponíveis:', error);
+    res.status(500).json({ error: 'Erro ao buscar editais disponíveis' });
+  }
 });
+
 
 // Obter dados de um edital específico (para preencher a tela de inscrição)
 router.get('/:id', async (req, res) => {
@@ -134,6 +148,9 @@ router.post('/criar-inscricao', async (req, res) => {
         if (!edital) {
             return res.status(404).json({ error: 'Edital não encontrado.' });
         }
+
+        console.log(">>> Perguntas do edital:", edital.perguntas);
+        console.log(">>> Respostas recebidas:", respostas);
 
         // VALIDAÇÃO: perguntas obrigatórias devem estar respondidas
         const respostasMap = new Map(respostas.map(r => [r.perguntaId, r.resposta]));

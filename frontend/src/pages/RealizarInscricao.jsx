@@ -68,7 +68,16 @@ const RealizarInscricao = () => {
     const fetchEdital = async () => {
       try {
         const response = await axios.get(`http://localhost:5000/api/inscricoes/${id}`);
-        setEdital(response.data);
+        const editalCarregado = response.data;
+
+        // Bloqueia ASEs nesta tela
+        if (editalCarregado.tipo?.toLowerCase().includes("socioeconomica")) {
+          alert("Este edital é de Avaliação Socioeconômica e não está disponível para inscrição aqui.");
+          navigate("/"); // ou "/listar-editais"
+          return;
+        }
+
+        setEdital(editalCarregado);
       } catch (error) {
         console.error("Erro ao carregar edital:", error);
       } finally {
@@ -76,7 +85,7 @@ const RealizarInscricao = () => {
       }
     };
     fetchEdital();
-  }, [id]);
+  }, [id, navigate]);
 
   const handleSubmitInscricao = async () => {
     if (!window.confirm("Deseja realmente enviar sua inscrição?")) return;

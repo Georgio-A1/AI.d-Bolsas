@@ -19,10 +19,14 @@ const inscricaoSchema = new mongoose.Schema(
       default: Date.now
     },
 
+    dataDeferimento: { type: Date },
+
+    dataValidade: { type: Date },
+
     status: {
       type: String,
       default: 'pendente',
-      enum: ['pendente', 'avaliada','aprovado', 'rejeitado']
+      enum: ['pendente', 'avaliada', 'aprovado', 'rejeitado']
     },
 
     // Documentos enviados pelo aluno especificamente para esta inscrição

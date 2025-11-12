@@ -12,7 +12,11 @@ const CriarEdital = () => {
     periodo_letivo: '',
     data_inicio_inscricao: '',
     data_fim_inscricao: '',
+    validade_meses: 12,
     maximo_alunos_aprovados: '',
+    requer_avaliacao_socioeconomica: false,
+    tipo: 'avaliacao_socioeconomica',
+    subtipo: 'geral',
     perguntas: [],
     documentos_exigidos: [],
     formula_avaliacao: '',
@@ -83,26 +87,32 @@ const CriarEdital = () => {
   };
 
   const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData({ ...formData, [name]: value });
+    const { name, type, value, checked } = e.target;
+    setFormData({
+      ...formData,
+      [name]: type === 'checkbox' ? checked : value,
+    });
   };
+
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    // validações de datas
 
     const token = localStorage.getItem('token');
-    if (!token) return alert('Faça login novamente.');
+    if (!token) {
+      alert('Faça login novamente.');
+      return;
+    }
 
+    // Validação das datas
     const inicio = new Date(formData.data_inicio_inscricao);
     const fim = new Date(formData.data_fim_inscricao);
-
     if (fim <= inicio) {
       alert('A data de fim da inscrição deve ser posterior à data de início.');
       return;
     }
 
-    // Mapeia tipos para o backend
+    // Mapeamento dos tipos para o backend
     const backendTypeMap = {
       texto_curto: 'texto',
       texto_longo: 'texto',
@@ -113,7 +123,7 @@ const CriarEdital = () => {
       escala_likert: 'numerico'
     };
 
-    // Validação extra
+    // Validações de pesos
     const algumaMultiplaInvalida = formData.perguntas.some(pergunta =>
       pergunta.tipo === 'multipla_escolha' &&
       Math.abs((pergunta.opcoes || []).reduce((s, o) => s + (parseFloat(o.peso) || 0), 0) - 1) > 0.01
@@ -137,6 +147,7 @@ const CriarEdital = () => {
       return;
     }
 
+    // Monta o objeto para envio
     const dataToSubmit = {
       ...formData,
       formula_avaliacao: formData.formula_avaliacao,
@@ -160,21 +171,48 @@ const CriarEdital = () => {
       }))
     };
 
-    const res = await fetch('http://localhost:5000/api/editais/cadastrar', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify(dataToSubmit)
-    });
+    try {
+      // 1️⃣ Envia os dados do edital
+      const res = await fetch('http://localhost:5000/api/editais/cadastrar', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(dataToSubmit)
+      });
 
-    if (res.ok) {
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.message || 'Erro ao criar edital.');
+      }
+
+      const { edital } = await res.json();
       alert('Edital criado com sucesso!');
+
+      // 2️⃣ Se houver arquivo PDF, faz upload separado
+      if (formData.arquivo_pdf) {
+        const formDataPDF = new FormData();
+        formDataPDF.append('file', formData.arquivo_pdf);
+
+        const uploadRes = await fetch(`http://localhost:5000/api/editais/upload-pdf/${edital._id}`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}` },
+          body: formDataPDF
+        });
+
+        if (!uploadRes.ok) {
+          const err = await uploadRes.json();
+          alert(`Edital criado, mas houve erro ao enviar o PDF: ${err.message}`);
+        } else {
+          alert('PDF do edital enviado com sucesso!');
+        }
+      }
+
       navigate('/dashboard');
-    } else {
-      const err = await res.json();
-      alert(err.message || 'Erro ao criar edital.');
+    } catch (error) {
+      console.error('Erro ao criar edital:', error);
+      alert(error.message);
     }
   };
 

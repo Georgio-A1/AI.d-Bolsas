@@ -1,6 +1,17 @@
 const express = require('express');
 const router = express.Router();
 const Edital = require('../models/Edital');
+const mongoose = require('mongoose');
+const { GridFSBucket } = require('mongodb');
+const upload = require('../config/storage');
+
+let bucket;
+
+mongoose.connection.once('open', () => {
+  bucket = new GridFSBucket(mongoose.connection.db, {
+    bucketName: 'editaisUploads',
+  });
+});
 
 // Função auxiliar para validar a fórmula
 function validarFormula(formula, perguntas) {
@@ -75,6 +86,67 @@ router.get('/encerrados-nao-finalizados', async (req, res) => {
   } catch (err) {
     console.error('Erro ao buscar editais encerrados:', err);
     res.status(500).json({ error: 'Erro ao buscar editais' });
+  }
+});
+
+// POST /api/editais/upload-pdf/:id
+router.post('/upload-pdf/:id', upload.single('file'), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const edital = await Edital.findById(id);
+    if (!edital) {
+      return res.status(404).json({ message: 'Edital não encontrado.' });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ message: 'Arquivo PDF não enviado.' });
+    }
+
+    const uploadStream = bucket.openUploadStream(
+      `${Date.now()}-${req.file.originalname}`,
+      {
+        contentType: req.file.mimetype,
+        metadata: { editalId: id },
+      }
+    );
+
+    uploadStream.end(req.file.buffer);
+
+    uploadStream.on('finish', async () => {
+      edital.pdfFileId = uploadStream.id;
+      edital.pdfFileName = req.file.originalname;
+      await edital.save();
+
+      res.status(200).json({
+        message: 'PDF do edital enviado com sucesso.',
+        fileId: uploadStream.id,
+      });
+    });
+
+    uploadStream.on('error', (err) => {
+      console.error('Erro no upload do PDF:', err);
+      res.status(500).json({ message: 'Erro ao fazer upload do PDF.' });
+    });
+  } catch (err) {
+    console.error('Erro geral no upload do PDF:', err);
+    res.status(500).json({ message: 'Erro interno no upload do PDF.' });
+  }
+});
+
+// GET /api/editais/pdf/:id
+router.get('/pdf/:id', async (req, res) => {
+  try {
+    const edital = await Edital.findById(req.params.id);
+    if (!edital || !edital.pdfFileId) {
+      return res.status(404).json({ message: 'PDF não encontrado.' });
+    }
+
+    const downloadStream = bucket.openDownloadStream(edital.pdfFileId);
+    res.set('Content-Type', 'application/pdf');
+    downloadStream.pipe(res);
+  } catch (err) {
+    console.error('Erro ao baixar PDF:', err);
+    res.status(500).json({ message: 'Erro ao baixar PDF do edital.' });
   }
 });
 

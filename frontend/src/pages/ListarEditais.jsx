@@ -5,6 +5,7 @@ import { jwtDecode } from 'jwt-decode';
 
 const ListarEditais = () => {
   const [editais, setEditais] = useState([]);
+  const [statusASE, setStatusASE] = useState('nao_iniciado');
   const [loading, setLoading] = useState(true);
 
   const [filtroNome, setFiltroNome] = useState('');
@@ -40,7 +41,20 @@ const ListarEditais = () => {
             'usuarioId': usuarioId,
           }
         });
-        setEditais(response.data);
+
+        // Filtra os editais ASE
+        const todosEditais = Array.isArray(response.data) ? response.data : response.data.editais || [];
+
+        const editaisFiltrados = todosEditais.filter(
+          (edital) => !edital.tipo?.toLowerCase().includes("socioeconomica")
+        );
+
+        setEditais(editaisFiltrados);
+
+        // Se o backend ainda não envia avaliaçãoSocioeconomica, evita erro
+        setStatusASE(response.data?.avaliacaoSocioeconomica?.status || 'nao_iniciado');
+
+        // console.log("Editais recebidos:", response.data);
       } catch (error) {
         console.error('Erro ao carregar editais:', error);
       } finally {
@@ -181,41 +195,77 @@ const ListarEditais = () => {
       ) : (
         <>
           <ul className="space-y-6">
-            {editaisPaginaAtual.map((edital) => (
-              <li
-                key={edital._id}
-                className="border border-gray-300 rounded-lg p-5 shadow-sm hover:shadow-md transition"
-              >
-                <h2 className="text-2xl font-semibold text-blue-700">{edital.nome_bolsa}</h2>
-                <p className="mt-2 text-gray-700">{edital.descricao}</p>
-                <p className="mt-3 text-gray-600">
-                  <strong>Período de Inscrição:</strong>{" "}
-                  <span>
-                    {formatarData(edital.data_inicio_inscricao)} - {formatarData(edital.data_fim_inscricao)}
-                  </span>
-                </p>
+            {editaisPaginaAtual
+              // Filtra para não mostrar os editais do tipo Avaliação Socioeconômica
+              .filter((edital) => edital.tipo?.toLowerCase() !== "avaliação socioeconômica")
+              .map((edital) => {
+                // Verifica se precisa de ASE e se o aluno já fez
+                const precisaASE = edital.requer_avaliacao_socioeconomica;
+                const fezASE = edital.avaliacaoSocioeconomicaFeita; // virá do backend no futuro
 
-                <div className="mt-4">
-                  <p className="font-semibold text-gray-800 mb-1">Documentos Obrigatórios:</p>
-                  <ul className="list-disc list-inside text-gray-700">
-                    {edital.documentos_exigidos
-                      .filter((doc) => doc.obrigatorio)
-                      .map((doc) => (
-                        <li key={doc.tipo}>
-                          <span className="font-medium">{doc.tipo}</span> - {doc.descricao}
-                        </li>
-                      ))}
-                  </ul>
-                </div>
+                const bloqueado = precisaASE && !fezASE;
 
-                <button
-                  onClick={() => handleInscricao(edital._id)}
-                  className="mt-5 bg-blue-600 text-white px-5 py-2 rounded-md hover:bg-blue-700 transition-colors"
-                >
-                  Inscreva-se
-                </button>
-              </li>
-            ))}
+                return (
+                  <li
+                    key={edital._id}
+                    className="border border-gray-300 rounded-lg p-5 shadow-sm hover:shadow-md transition"
+                  >
+                    <h2 className="text-2xl font-semibold text-blue-700">{edital.nome_bolsa}</h2>
+                    <p className="mt-1 text-sm text-gray-500 italic">
+                      Tipo: {edital.tipo || "Não especificado"}
+                    </p>
+
+                    <p className="mt-2 text-gray-700">{edital.descricao}</p>
+
+                    <p className="mt-3 text-gray-600">
+                      <strong>Período de Inscrição:</strong>{" "}
+                      <span>
+                        {formatarData(edital.data_inicio_inscricao)} -{" "}
+                        {formatarData(edital.data_fim_inscricao)}
+                      </span>
+                    </p>
+
+                    {edital.pdfFileName && (
+                      <div className="mt-3">
+                        <a
+                          href={`http://localhost:5000/api/editais/pdf/${edital._id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-blue-600 hover:underline ml-2"
+                        >
+                          📄 Baixar edital ({edital.pdfFileName})
+                        </a>
+                      </div>
+                    )}
+
+                    <div className="mt-4">
+                      <p className="font-semibold text-gray-800 mb-1">Documentos Obrigatórios:</p>
+                      <ul className="list-disc list-inside text-gray-700">
+                        {edital.documentos_exigidos
+                          .filter((doc) => doc.obrigatorio)
+                          .map((doc) => (
+                            <li key={doc.tipo}>
+                              <span className="font-medium">{doc.tipo}</span> - {doc.descricao}
+                            </li>
+                          ))}
+                      </ul>
+                    </div>
+
+                    <button
+                      onClick={() => !bloqueado && handleInscricao(edital._id)}
+                      disabled={bloqueado}
+                      className={`mt-5 px-5 py-2 rounded-md transition-colors ${bloqueado
+                        ? "bg-gray-400 text-gray-200 cursor-not-allowed"
+                        : "bg-blue-600 text-white hover:bg-blue-700"
+                        }`}
+                    >
+                      {bloqueado
+                        ? "Requer Avaliação Socioeconômica Prévia"
+                        : "Inscreva-se"}
+                    </button>
+                  </li>
+                );
+              })}
           </ul>
 
           {/* Paginação */}
@@ -223,11 +273,10 @@ const ListarEditais = () => {
             <button
               onClick={() => handleMudarPagina(paginaAtual - 1)}
               disabled={paginaAtual === 1}
-              className={`px-4 py-2 rounded border ${
-                paginaAtual === 1
-                  ? "text-gray-400 border-gray-300 cursor-not-allowed"
-                  : "text-blue-600 border-blue-600 hover:bg-blue-100"
-              }`}
+              className={`px-4 py-2 rounded border ${paginaAtual === 1
+                ? "text-gray-400 border-gray-300 cursor-not-allowed"
+                : "text-blue-600 border-blue-600 hover:bg-blue-100"
+                }`}
             >
               Anterior
             </button>
@@ -238,11 +287,10 @@ const ListarEditais = () => {
                 <button
                   key={num}
                   onClick={() => handleMudarPagina(num)}
-                  className={`px-4 py-2 rounded border ${
-                    paginaAtual === num
-                      ? "bg-blue-600 text-white border-blue-600"
-                      : "text-blue-600 border-blue-600 hover:bg-blue-100"
-                  }`}
+                  className={`px-4 py-2 rounded border ${paginaAtual === num
+                    ? "bg-blue-600 text-white border-blue-600"
+                    : "text-blue-600 border-blue-600 hover:bg-blue-100"
+                    }`}
                 >
                   {num}
                 </button>
@@ -252,11 +300,10 @@ const ListarEditais = () => {
             <button
               onClick={() => handleMudarPagina(paginaAtual + 1)}
               disabled={paginaAtual === totalPaginas}
-              className={`px-4 py-2 rounded border ${
-                paginaAtual === totalPaginas
-                  ? "text-gray-400 border-gray-300 cursor-not-allowed"
-                  : "text-blue-600 border-blue-600 hover:bg-blue-100"
-              }`}
+              className={`px-4 py-2 rounded border ${paginaAtual === totalPaginas
+                ? "text-gray-400 border-gray-300 cursor-not-allowed"
+                : "text-blue-600 border-blue-600 hover:bg-blue-100"
+                }`}
             >
               Próximo
             </button>

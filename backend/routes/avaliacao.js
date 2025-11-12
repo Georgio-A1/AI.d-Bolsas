@@ -113,8 +113,27 @@ router.post('/:id/avaliar', async (req, res) => {
 
         // Atualiza status para "avaliada"
         inscricao.status = 'avaliada';
-
         await inscricao.save();
+
+        // Se o edital for de Avaliação Socioeconômica, atualiza o status do aluno
+        if (edital.tipo?.toLowerCase().includes('socioeconomica')) {
+            const usuario = await Usuario.findById(inscricao.usuarioId);
+
+            if (usuario) {
+                // 🔹 Garante que o campo exista
+                if (!usuario.avaliacaoSocioeconomica) {
+                    usuario.avaliacaoSocioeconomica = { status: 'nao_iniciado', indice: null };
+                }
+
+                usuario.avaliacaoSocioeconomica.status = 'avaliado';
+                usuario.avaliacaoSocioeconomica.indice = inscricao.pontuacaoFinal || 0;
+
+                await usuario.save();
+                console.log(`✅ Avaliação socioeconômica atualizada para o usuário ${usuario.nome_completo}`);
+            } else {
+                console.warn(`⚠️ Usuário da inscrição ${inscricao._id} não encontrado`);
+            }
+        }
 
         return res.status(200).json({ message: 'Avaliação salva com sucesso', inscricao });
 

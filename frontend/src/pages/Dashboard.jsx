@@ -74,6 +74,7 @@ const Dashboard = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-6 w-full">
               <Card title="Meu Perfil" icon={FaUserGraduate} onClick={() => navigate('/perfil')} />
               <Card title="Cadastrar Documentos" icon={FaFileAlt} onClick={() => navigate('/cadastrar-documentos')} />
+              <Card title="Avaliação Socioeconômica" icon={FaUserCog} onClick={() => navigate('/avaliacao-socioeconomica')} />
               <Card title="Realizar Inscrição" icon={FaClipboardList} onClick={() => navigate('/realizar-inscricao')} />
               <Card title="Cancelar Inscrição" icon={FaTimesCircle} onClick={() => navigate('/cancelar-inscricao')} />
               <Card title="Verificar Status" icon={FaCheckCircle} onClick={() => navigate('/verificar-status')} />

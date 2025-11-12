@@ -1,7 +1,7 @@
 // src/components/FormularioEdital.jsx
 import React from 'react';
 
-const FormularioEdital = ({ modo, formData, setFormData, onSubmit }) => {
+const FormularioEdital = ({ modo, formData, setFormData, onSubmit, edital }) => {
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
@@ -100,7 +100,7 @@ const FormularioEdital = ({ modo, formData, setFormData, onSubmit }) => {
 
         <div>
           <label className="block font-semibold text-gray-700 mb-1">
-            Data Início:
+            Data de Início das Inscrições:
           </label>
           <input
             type="date"
@@ -114,7 +114,7 @@ const FormularioEdital = ({ modo, formData, setFormData, onSubmit }) => {
 
         <div>
           <label className="block font-semibold text-gray-700 mb-1">
-            Data Fim:
+            Data de Fim das Inscrições:
           </label>
           <input
             type="date"
@@ -124,6 +124,88 @@ const FormularioEdital = ({ modo, formData, setFormData, onSubmit }) => {
             required
             className="w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
           />
+        </div>
+
+        {/* Tipo do Edital */}
+        <div>
+          <label className="block font-semibold text-gray-700 mb-1">
+            Tipo de Edital:
+          </label>
+          <select
+            name="tipo"
+            value={formData.tipo}
+            onChange={handleChange}
+            required
+            className="w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+          >
+            <option value="">Selecione o tipo</option>
+            <option value="avaliacao_socioeconomica">Avaliação Socioeconômica</option>
+            <option value="auxilio_alimentacao">Auxílio Alimentação</option>
+            <option value="auxilio_permanencia">Auxílio Permanência</option>
+            <option value="auxilio_creche">Auxílio Creche</option>
+            <option value="auxilio_ingresso">Auxílio Ingresso</option>
+            <option value="outros">Outros</option>
+          </select>
+        </div>
+
+        {/* Subtipo do Edital */}
+        <div>
+          <label className="block font-semibold text-gray-700 mb-1">
+            Subtipo (quando aplicável):
+          </label>
+          <select
+            name="subtipo"
+            value={formData.subtipo}
+            onChange={handleChange}
+            className="w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+          >
+            <option value="geral">Geral</option>
+            <option value="ingressante">Ingressante</option>
+            <option value="veterano">Veterano</option>
+            <option value="outro">Outro</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="block font-semibold text-gray-700 mb-1">
+            Validade da Aprovação (em meses):
+          </label>
+          <input
+            type="number"
+            name="validade_meses"
+            min="6"
+            max="36"
+            value={formData.validade_meses || ''}
+            onChange={handleChange}
+            required
+            className="w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+          />
+          <small className="text-gray-500 text-sm">
+            Duração da validade após aprovação — ex: 12 meses para editais específicos, 36 meses para ASE.
+          </small>
+        </div>
+
+        {/* Requer Avaliação Socioeconômica */}
+        <div className="flex items-center mt-2">
+          <input
+            type="checkbox"
+            id="requer_avaliacao_socioeconomica"
+            name="requer_avaliacao_socioeconomica"
+            checked={formData.requer_avaliacao_socioeconomica}
+            onChange={(e) =>
+              setFormData({
+                ...formData,
+                requer_avaliacao_socioeconomica: e.target.checked,
+              })
+            }
+            className="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+          />
+          <label
+            htmlFor="requer_avaliacao_socioeconomica"
+            className="ml-2 block text-gray-700 font-medium"
+          >
+            Exige Avaliação Socioeconômica prévia
+          </label>
         </div>
 
         <div className="md:col-span-2">
@@ -166,6 +248,80 @@ const FormularioEdital = ({ modo, formData, setFormData, onSubmit }) => {
             className="w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-400"
           />
         </div>
+
+        {/* Campo para upload e visualização do PDF do edital */}
+        <div className="md:col-span-2">
+          <label className="block font-semibold text-gray-700 mb-1">
+            Arquivo PDF do Edital:
+          </label>
+
+          {/* Mostrar o link para baixar (somente se existir um PDF e estamos no modo editar) */}
+          {modo === "editar" && formData?.pdfFileName && formData?._id ? (
+            <div className="mb-2">
+              <a
+                href={`http://localhost:5000/api/editais/pdf/${formData._id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-600 underline hover:text-blue-800"
+              >
+                Baixar edital atual ({formData.pdfFileName})
+              </a>
+            </div>
+          ) : modo === "editar" ? (
+            <p className="text-sm text-gray-600 mb-2">Nenhum PDF anexado a este edital.</p>
+          ) : null}
+
+          {/* Input para selecionar o PDF (usado tanto na criação quanto na edição) */}
+          <input
+            type="file"
+            accept="application/pdf"
+            onChange={(e) => {
+              const file = e.target.files[0];
+              if (file) {
+                // Se estamos criando, guardamos em 'arquivo_pdf'
+                // Se estamos editando, guardamos em 'novoPdf' (sem sobrescrever o existente)
+                setFormData((prev) => ({
+                  ...prev,
+                  ...(modo === "editar"
+                    ? { novoPdf: file }
+                    : { arquivo_pdf: file })
+                }));
+              } else {
+                setFormData((prev) => ({
+                  ...prev,
+                  ...(modo === "editar"
+                    ? { novoPdf: null }
+                    : { arquivo_pdf: null })
+                }));
+              }
+            }}
+            className="w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-400"
+          />
+
+          {/* Mensagem mostrando o que está selecionado */}
+          <div className="mt-2">
+            {modo === "editar" ? (
+              formData?.novoPdf ? (
+                <p className="text-sm text-green-600">
+                  Novo arquivo selecionado: {formData.novoPdf.name}
+                </p>
+              ) : formData?.pdfFileName ? (
+                <p className="text-sm text-gray-700">
+                  Arquivo atual: {formData.pdfFileName}
+                </p>
+              ) : (
+                <p className="text-sm text-gray-600">Nenhum arquivo selecionado ainda.</p>
+              )
+            ) : formData?.arquivo_pdf ? (
+              <p className="text-sm text-green-600">
+                Arquivo selecionado: {formData.arquivo_pdf.name}
+              </p>
+            ) : (
+              <p className="text-sm text-gray-600">Nenhum arquivo selecionado ainda.</p>
+            )}
+          </div>
+        </div>
+
       </div>
 
       {/* Perguntas Dinâmicas */}
@@ -388,16 +544,15 @@ const FormularioEdital = ({ modo, formData, setFormData, onSubmit }) => {
 
                   {/* Soma dos pesos */}
                   <p
-                    className={`mt-2 font-semibold ${
-                      Math.abs(
-                        (pergunta.opcoes || []).reduce(
-                          (acc, op) => acc + (parseFloat(op.peso) || 0),
-                          0
-                        ) - 1
-                      ) < 0.01
-                        ? 'text-green-600'
-                        : 'text-red-600'
-                    }`}
+                    className={`mt-2 font-semibold ${Math.abs(
+                      (pergunta.opcoes || []).reduce(
+                        (acc, op) => acc + (parseFloat(op.peso) || 0),
+                        0
+                      ) - 1
+                    ) < 0.01
+                      ? 'text-green-600'
+                      : 'text-red-600'
+                      }`}
                   >
                     Soma dos pesos:{' '}
                     {(

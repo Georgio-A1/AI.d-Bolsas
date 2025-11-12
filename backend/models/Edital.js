@@ -8,7 +8,34 @@ const editalSchema = new mongoose.Schema(
     periodo_letivo: { type: String, required: true },
     data_inicio_inscricao: { type: Date, required: true },
     data_fim_inscricao: { type: Date, required: true },
+    validade_meses: {
+      type: Number,
+      default: 12,
+      min: 1,
+      max: 60
+    },
     maximo_alunos_aprovados: { type: Number, required: false, default: null },
+    requer_avaliacao_socioeconomica: { type: Boolean, default: false },
+
+    tipo: {
+      type: String,
+      required: true,
+      enum: [
+        'avaliacao_socioeconomica',
+        'auxilio_alimentacao',
+        'auxilio_permanencia',
+        'auxilio_creche',
+        'auxilio_ingresso',
+        'outros'
+      ],
+      default: 'avaliacao_socioeconomica'
+    },
+
+    subtipo: {
+      type: String,
+      enum: ['ingressante', 'veterano', 'geral', 'outro'],
+      default: 'geral'
+    },
 
     documentos_exigidos: [
       {
@@ -29,7 +56,7 @@ const editalSchema = new mongoose.Schema(
           required: true
         },
         obrigatorio: { type: Boolean, default: true },
-        pesoSim: {
+        pesoSim: { // esses sao os pesos para as alternativas sim/nao no tipo de pergunta referente
           type: Number,
           min: [0, 'Peso mínimo é 0'],
           max: [1, 'Peso máximo é 1'],
@@ -41,7 +68,7 @@ const editalSchema = new mongoose.Schema(
         },
         valorInicial: { type: Number },
         valorFinal: { type: Number },
-        faixasNota: [
+        faixasNota: [ // Esse eh o peso das questoes numericas
           {
             min: { type: Number, required: true },
             max: { type: Number, required: true },
@@ -58,6 +85,15 @@ const editalSchema = new mongoose.Schema(
     ],
 
     formula_avaliacao: { type: String, required: true }, // fórmula de pontuação
+
+    pdfFileId: {
+      type: mongoose.Schema.Types.ObjectId,
+      required: false
+    },
+    pdfFileName: {
+      type: String,
+      required: false
+    },
 
     finalizado: {
       type: Boolean,

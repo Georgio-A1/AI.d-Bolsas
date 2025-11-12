@@ -55,6 +55,7 @@ const EditarEdital = () => {
           perguntas: perguntasReconstruidas,
           documentos_exigidos: data.documentos_exigidos || [],
           formula_avaliacao: data.formula_avaliacao || '',
+          arquivo_pdf: data.pdfFileName ? { name: data.pdfFileName } : null,
         });
       } catch (err) {
         alert(err.message || 'Erro ao carregar edital');
@@ -156,11 +157,35 @@ const EditarEdital = () => {
   return (
     <FormularioEdital
       formData={formData}
+      edital={formData}
       setFormData={setFormData}
-      onSubmit={handleSubmit}
+      onSubmit={async (e) => {
+        await handleSubmit(e);
+
+        // Se tiver novo PDF, envia após salvar o edital
+        if (formData.novoPdf) {
+          const token = localStorage.getItem('token');
+          const formDataPDF = new FormData();
+          formDataPDF.append('file', formData.novoPdf);
+
+          const uploadRes = await fetch(`http://localhost:5000/api/editais/upload-pdf/${id}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+            body: formDataPDF,
+          });
+
+          if (uploadRes.ok) {
+            alert('Novo PDF enviado com sucesso!');
+          } else {
+            const err = await uploadRes.json();
+            alert(`Erro ao enviar novo PDF: ${err.message}`);
+          }
+        }
+      }}
       modo="editar"
     />
   );
+
 };
 
 export default EditarEdital;
