@@ -6,6 +6,9 @@ const Edital = require('../models/Edital');
 const Documento = require('../models/Documento');
 const { calcularNotaMaximaPossivel } = require('../utils/calculoPontuacao');
 const { calcularPontuacaoInscricao } = require('../utils/calcularPontuacaoInscricao');
+const { avaliarRespostasTextuais } = require('../utils/avaliarRespostasTextuais');
+
+const TEXTUAL_TYPES = ['texto_curto', 'texto_longo'];
 
 router.get('/pendentes', async (req, res) => {
     try {
@@ -94,8 +97,29 @@ router.post('/:id/avaliar', async (req, res) => {
             );
             if (respostaOriginal) {
                 respostaOriginal.pesoCalculado = respostaCorrigida.pesoCalculado;
+                if (TEXTUAL_TYPES.includes(respostaOriginal.tipoResposta)) {
+                    if ('avaliadoPorIA' in respostaCorrigida) {
+                        respostaOriginal.avaliadoPorIA = respostaCorrigida.avaliadoPorIA;
+                    } else {
+                        respostaOriginal.avaliadoPorIA = false;
+                    }
+
+                    if ('modeloIA' in respostaCorrigida) {
+                        respostaOriginal.modeloIA = respostaCorrigida.modeloIA;
+                    } else if (!respostaOriginal.avaliadoPorIA) {
+                        respostaOriginal.modeloIA = null;
+                    }
+
+                    if ('justificativaIA' in respostaCorrigida) {
+                        respostaOriginal.justificativaIA = respostaCorrigida.justificativaIA;
+                    } else if (!respostaOriginal.avaliadoPorIA) {
+                        respostaOriginal.justificativaIA = null;
+                    }
+                }
             }
         });
+
+        inscricao.markModified('respostas');
 
         // Recalcula a nota final com base na fórmula usando todas as respostas atualizadas da inscrição
         const resultado = calcularPontuacaoInscricao(
@@ -140,6 +164,78 @@ router.post('/:id/avaliar', async (req, res) => {
     } catch (error) {
         console.error('Erro ao salvar avaliação:', error);
         return res.status(500).json({ error: 'Erro ao salvar avaliação' });
+    }
+});
+
+router.post('/:id/avaliar-automatico', async (req, res) => {
+    try {
+        const inscricaoId = req.params.id;
+        const { modeloPreferencial } = req.body || {};
+
+        const inscricao = await Inscricao.findById(inscricaoId);
+        if (!inscricao) return res.status(404).json({ error: 'Inscrição não encontrada' });
+
+        const edital = await Edital.findById(inscricao.editalId);
+        if (!edital) return res.status(404).json({ error: 'Edital associado não encontrado' });
+
+        const respostasTextuais = inscricao.respostas.filter(resposta =>
+            TEXTUAL_TYPES.includes(resposta.tipoResposta)
+        );
+
+        if (respostasTextuais.length === 0) {
+            return res.status(400).json({ error: 'Não há respostas textuais para avaliar automaticamente' });
+        }
+
+        const avaliacoesIA = await avaliarRespostasTextuais(
+            respostasTextuais,
+            edital.perguntas,
+            { modeloPadrao: modeloPreferencial || 'heuristica-local' }
+        );
+
+        if (!avaliacoesIA.length) {
+            return res.status(500).json({ error: 'Nenhuma resposta foi avaliada pela IA' });
+        }
+
+        const avaliacoesMap = new Map(
+            avaliacoesIA.map(avaliacao => [avaliacao.identificadorPergunta, avaliacao])
+        );
+
+        let respostasAtualizadas = 0;
+        inscricao.respostas.forEach(resposta => {
+            const avaliacao = avaliacoesMap.get(resposta.identificadorPergunta);
+            if (avaliacao) {
+                resposta.pesoCalculado = avaliacao.pesoCalculado;
+                resposta.avaliadoPorIA = true;
+                resposta.modeloIA = avaliacao.modeloIA || modeloPreferencial || 'heuristica-local';
+                resposta.justificativaIA = avaliacao.justificativaIA || null;
+                respostasAtualizadas += 1;
+            }
+        });
+
+        if (respostasAtualizadas === 0) {
+            return res.status(500).json({ error: 'Nenhuma resposta foi atualizada pela IA' });
+        }
+
+        inscricao.markModified('respostas');
+
+        const resultado = calcularPontuacaoInscricao(
+            inscricao.respostas,
+            edital.perguntas,
+            edital.formula_avaliacao
+        );
+
+        inscricao.pontuacaoFinal = resultado.pontuacaoFinal;
+
+        await inscricao.save();
+
+        return res.status(200).json({
+            message: 'Avaliação automática concluída',
+            perguntasAtualizadas: respostasAtualizadas,
+            inscricao
+        });
+    } catch (error) {
+        console.error('Erro na avaliação automática:', error);
+        return res.status(500).json({ error: 'Erro ao executar avaliação automática' });
     }
 });
 

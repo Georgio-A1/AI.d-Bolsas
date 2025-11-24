@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const { connectDB } = require('./config/db');
 require('dotenv').config();
+const { validateAIProviderConfig } = require('./config/aiProvider');
 
 const app = express();
 app.use(cors({
@@ -9,6 +10,14 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
 }));
 app.use(express.json());
+
+try {
+  validateAIProviderConfig();
+  console.info('[startup] Configuração do provedor de IA validada com sucesso');
+} catch (error) {
+  console.error('[startup] Falha ao validar configurações de IA', { mensagem: error.message });
+  process.exit(1);
+}
 
 connectDB();
 

@@ -1,13 +1,14 @@
 const calcularPontuacaoInscricao = (respostas, perguntas, formulaAvaliacao) => {
   const respostasComPeso = respostas.map(respostaObj => {
-    const pergunta = perguntas.find(p => 
-      p.id === respostaObj.perguntaId || 
+    const pergunta = perguntas.find(p =>
+      p.id === respostaObj.perguntaId ||
       p._id.toString() === respostaObj.perguntaId ||
       p.id === respostaObj.identificadorPergunta  // fallback
     );
     if (!pergunta) return null;
 
     let pesoCalculado = 0;
+    const isTexto = ['texto_curto', 'texto_longo'].includes(pergunta.subtipo);
 
     switch (pergunta.subtipo) {
       case 'sim_nao':
@@ -39,19 +40,27 @@ const calcularPontuacaoInscricao = (respostas, perguntas, formulaAvaliacao) => {
 
       case 'texto_curto':
       case 'texto_longo':
-        pesoCalculado = respostaObj.pesoCalculado || 0; 
+        pesoCalculado = respostaObj.pesoCalculado || 0;
         break;
 
       default:
         pesoCalculado = 0.01;
     }
 
-    return {
+    const respostaCalculada = {
       identificadorPergunta: pergunta.id,
       tipoResposta: pergunta.subtipo,
       resposta: respostaObj.resposta,
       pesoCalculado
     };
+
+    if (isTexto) {
+      respostaCalculada.avaliadoPorIA = Boolean(respostaObj.avaliadoPorIA);
+      respostaCalculada.modeloIA = respostaObj.modeloIA || null;
+      respostaCalculada.justificativaIA = respostaObj.justificativaIA || null;
+    }
+
+    return respostaCalculada;
   }).filter(Boolean);
 
   let formula = formulaAvaliacao;

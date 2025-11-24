@@ -30,36 +30,60 @@ const inscricaoSchema = new mongoose.Schema(
     },
 
     // Documentos enviados pelo aluno especificamente para esta inscrição
-    documentosEnviados: [
-      {
-        tipo: { type: String, required: true },
-        arquivoId: {
-          type: mongoose.Schema.Types.ObjectId,
-          ref: 'uploads.files',
-          required: true
+    documentosEnviados: {
+      type: [
+        {
+          _id: false,
+          tipo: { type: String, required: true },
+          arquivoId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: 'uploads.files',
+            required: true
+          }
         }
-      }
-    ],
+      ],
+      default: () => []
+    },
 
     // Respostas às perguntas do edital
-    respostas: [
-      {
-        identificadorPergunta: { type: String, required: true },
-        tipoResposta: {
-          type: String,
-          required: true,
-          enum: ['texto_curto', 'texto_longo', 'sim_nao', 'numero', 'unica_escolha', 'multipla_escolha', 'escala_likert']
-        },
-        resposta: {
-          type: mongoose.Schema.Types.Mixed,
-          required: true
-        }, // Pode ser texto, número, booleano ou array
-        pesoCalculado: {
-          type: Number,
-          default: 0
-        } // Campo para guardar o peso da resposta de cada pergunta
-      }
-    ],
+    respostas: {
+      type: [
+        {
+          _id: false,
+          identificadorPergunta: { type: String, required: true },
+          tipoResposta: {
+            type: String,
+            required: true,
+            enum: ['texto_curto', 'texto_longo', 'sim_nao', 'numero', 'unica_escolha', 'multipla_escolha', 'escala_likert']
+          },
+          resposta: {
+            type: mongoose.Schema.Types.Mixed,
+            required: true
+          }, // Pode ser texto, número, booleano ou array
+          pesoCalculado: {
+            type: Number,
+            default: 0
+          }, // Campo para guardar o peso da resposta de cada pergunta
+          avaliadoPorIA: {
+            type: Boolean,
+            default: false
+          },
+          modeloIA: {
+            type: String,
+            default: null
+          },
+          justificativaIA: {
+            type: String,
+            default: null
+          },
+          dataAvaliacaoIA: {
+            type: Date,
+            default: null
+          }
+        }
+      ],
+      default: () => []
+    },
 
     pontuacaoFinal: {
       type: Number,
@@ -68,7 +92,23 @@ const inscricaoSchema = new mongoose.Schema(
 
     observacaoAvaliador: {
       type: String
-    } // Campo adicional para comentário manual do funcionário/admin
+    }, // Campo adicional para comentário manual do funcionário/admin
+
+    avaliadorId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Usuario',
+      default: null
+    }, // Funcionário responsável pela avaliação manual (quando houver)
+
+    dataAvaliacao: {
+      type: Date,
+      default: null
+    },
+
+    necessitaRevisaoManual: {
+      type: Boolean,
+      default: false
+    }
 
   },
   {

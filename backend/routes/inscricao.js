@@ -6,6 +6,7 @@ const Usuario = require('../models/Usuario');
 const Documento = require('../models/Documento');
 const { calcularPontuacaoInscricao } = require('../utils/calcularPontuacaoInscricao');
 const { calcularNotaMaximaPossivel } = require('../utils/calculoPontuacao');
+const { avaliarRespostasTextuais } = require('../services/avaliacaoIA');
 
 // Listar editais disponíveis para inscrição
 router.get('/disponiveis', async (req, res) => {
@@ -137,7 +138,7 @@ router.post('/importar-documentos', async (req, res) => {
 // Criar uma nova inscrição
 router.post('/criar-inscricao', async (req, res) => {
     try {
-        const { usuarioId, editalId, respostas, documentos } = req.body;
+        const { usuarioId, editalId, respostas, documentos, criteriosAdmin } = req.body;
         console.log('Dados recebidos na inscrição:', req.body);
 
         if (!usuarioId || !editalId || !respostas || !documentos) {
@@ -170,16 +171,82 @@ router.post('/criar-inscricao', async (req, res) => {
         }
 
         // Cálculo da pontuação
-        const { respostasComPeso, pontuacaoFinal } = calcularPontuacaoInscricao(
-            respostas,
+        let respostasParaCalculo = respostas.map(resposta => ({ ...resposta }));
+        let { respostasComPeso, pontuacaoFinal } = calcularPontuacaoInscricao(
+            respostasParaCalculo,
             edital.perguntas,
             edital.formula_avaliacao
         );
+
+        const respostasTextuaisSemPeso = respostasComPeso.filter((resposta) =>
+            ['texto_curto', 'texto_longo'].includes(resposta.tipoResposta) && (!resposta.pesoCalculado || resposta.pesoCalculado === 0)
+        );
+
+        let necessitaRevisaoManual = false;
+
+        if (respostasTextuaisSemPeso.length > 0) {
+            try {
+                const avaliacoesIA = await avaliarRespostasTextuais(
+                    edital,
+                    respostasParaCalculo,
+                    criteriosAdmin || ''
+                );
+
+                if (avaliacoesIA.length > 0) {
+                    const avaliacoesPorPergunta = new Map(
+                        avaliacoesIA.map(item => [item.identificadorPergunta, item])
+                    );
+
+                    respostasParaCalculo = respostasParaCalculo.map(resposta => {
+                        const identificador = resposta.perguntaId || resposta.identificadorPergunta;
+                        const avaliacao = avaliacoesPorPergunta.get(identificador);
+                        if (!avaliacao) {
+                            return resposta;
+                        }
+
+                        return {
+                            ...resposta,
+                            pesoCalculado: avaliacao.pesoCalculado,
+                            justificativaIA: avaliacao.justificativa
+                        };
+                    });
+
+                    const recalculo = calcularPontuacaoInscricao(
+                        respostasParaCalculo,
+                        edital.perguntas,
+                        edital.formula_avaliacao
+                    );
+
+                    respostasComPeso = recalculo.respostasComPeso.map(resposta => {
+                        const avaliacao = avaliacoesPorPergunta.get(resposta.identificadorPergunta);
+                        return avaliacao ? { ...resposta, justificativaIA: avaliacao.justificativa } : resposta;
+                    });
+                    pontuacaoFinal = recalculo.pontuacaoFinal;
+
+                    const perguntasNaoAvaliadas = respostasTextuaisSemPeso.filter(
+                        resposta => !avaliacoesPorPergunta.has(resposta.identificadorPergunta)
+                    );
+                    if (perguntasNaoAvaliadas.length > 0) {
+                        necessitaRevisaoManual = true;
+                        console.warn('IA não retornou avaliação para todas as respostas textuais', {
+                            perguntasSemIA: perguntasNaoAvaliadas.map(r => r.identificadorPergunta)
+                        });
+                    }
+                } else {
+                    necessitaRevisaoManual = true;
+                    console.warn('IA não retornou avaliações. Mantendo pesos zerados e marcando para revisão manual.');
+                }
+            } catch (erroIA) {
+                necessitaRevisaoManual = true;
+                console.error('Erro ao avaliar respostas textuais com IA', { mensagem: erroIA.message });
+            }
+        }
 
         const novaInscricao = new Inscricao({
             usuarioId,
             editalId,
             respostas: respostasComPeso,
+            necessitaRevisaoManual,
             documentosEnviados: documentos.map(doc => ({
                 tipo: doc.tipo,
                 arquivoId: doc.arquivoId
