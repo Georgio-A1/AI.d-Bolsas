@@ -2,6 +2,7 @@ const AvaliacaoIA = require('../models/AvaliacaoIA');
 const { calcularPontuacaoInscricao } = require('../utils/calcularPontuacaoInscricao');
 
 const TIPOS_ABERTOS = new Set(['texto_curto', 'texto_longo']);
+const TIPOS_CONTEXTO = new Set(['sim_nao', 'numero', 'unica_escolha', 'multipla_escolha', 'escala_likert']);
 const STATUS_AVALIACAO_IA = {
   NAO_INICIADA: 'nao_iniciada',
   PROCESSANDO: 'em_processamento',
@@ -37,19 +38,85 @@ const obterPesoMaximoPergunta = (pergunta = {}) => {
   }
 };
 
-const montarPrompt = ({ pergunta, resposta, edital }) => {
-  const contexto = [
+const normalizarOpcao = (opcao) => {
+  if (!opcao) return '';
+  if (typeof opcao === 'string' || typeof opcao === 'number' || typeof opcao === 'boolean') {
+    return opcao.toString();
+  }
+  if (opcao.texto) return opcao.texto;
+  return JSON.stringify(opcao);
+};
+
+const formatarRespostaObjetiva = (pergunta, respostaBruta) => {
+  if (!pergunta) return '';
+  const resposta = Array.isArray(respostaBruta) ? respostaBruta : [respostaBruta];
+  const opcoes = pergunta.opcoes || [];
+
+  switch (pergunta.subtipo) {
+    case 'sim_nao':
+      return respostaBruta === 'sim' ? 'Sim' : respostaBruta === 'nao' ? 'Não' : normalizarOpcao(respostaBruta);
+    case 'unica_escolha': {
+      const encontrada = opcoes.find(op => op._id?.toString() === respostaBruta?.toString());
+      return encontrada ? normalizarOpcao(encontrada) : normalizarOpcao(respostaBruta);
+    }
+    case 'multipla_escolha': {
+      const valores = resposta
+        .map(valor => {
+          const encontrada = opcoes.find(op => op._id?.toString() === valor?.toString());
+          return encontrada ? normalizarOpcao(encontrada) : normalizarOpcao(valor);
+        })
+        .filter(Boolean);
+      return valores.length ? valores.join(', ') : '';
+    }
+    case 'escala_likert':
+    case 'numero':
+      return normalizarOpcao(respostaBruta);
+    default:
+      return normalizarOpcao(respostaBruta);
+  }
+};
+
+const montarContextoInscricao = ({ perguntas = [], respostas = [], perguntaAtualId }) => {
+  if (!respostas.length || !perguntas.length) return [];
+
+  const perguntasPorId = new Map(perguntas.map(p => [p.id, p]));
+
+  return respostas
+    .filter(resposta => resposta.identificadorPergunta !== perguntaAtualId && TIPOS_CONTEXTO.has(resposta.tipoResposta))
+    .map(resposta => {
+      const pergunta = perguntasPorId.get(resposta.identificadorPergunta);
+      if (!pergunta) return null;
+      const valor = formatarRespostaObjetiva(pergunta, resposta.resposta);
+      if (!valor) return null;
+      return `- ${pergunta.texto}: ${valor}`;
+    })
+    .filter(Boolean);
+};
+
+const montarPrompt = ({ pergunta, resposta, edital, contextoInscricao = [] }) => {
+  const contextoEdital = [
     edital?.nome_bolsa ? `Edital: ${edital.nome_bolsa}` : null,
-    edital?.descricao ? `Descrição: ${edital.descricao}` : null
-  ].filter(Boolean).join('\n');
+    edital?.descricao ? `Descrição: ${edital.descricao}` : null,
+    edital?.criterios_elegibilidade ? `Critérios do edital: ${edital.criterios_elegibilidade}` : null
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const blocoContexto = contextoInscricao.length
+    ? ['Contexto da inscrição (respostas objetivas):', ...contextoInscricao].join('\n')
+    : null;
 
   return [
-    'Avalie a resposta textual do candidato considerando os critérios do edital.',
-    'Retorne apenas JSON com os campos { "nota": number, "justificativa": string }.',
-    contexto,
+    'Avalie a resposta textual do candidato considerando coerência com o contexto da inscrição e as regras do edital.',
+    'Retorne apenas JSON com os campos { "nota": number, "justificativa": string, "alertas": string[], "recomendacao": "aprovar"|"rejeitar"|"revisar" }.',
+    'Destaque incoerências entre o texto, as respostas objetivas e os critérios do edital na justificativa ou em alertas.',
+    contextoEdital,
+    blocoContexto,
     `Pergunta: ${pergunta.texto}`,
     `Resposta do candidato: ${resposta.resposta}`
-  ].filter(Boolean).join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 };
 
 const chamarServicoIA = async (payload) => {
@@ -110,7 +177,13 @@ const registrarHistorico = async ({
 };
 
 const avaliarRespostaAberta = async ({ inscricao, pergunta, resposta, edital }) => {
-  const prompt = montarPrompt({ pergunta, resposta, edital });
+  const contextoInscricao = montarContextoInscricao({
+    perguntas: edital?.perguntas,
+    respostas: inscricao?.respostas,
+    perguntaAtualId: pergunta.id
+  });
+
+  const prompt = montarPrompt({ pergunta, resposta, edital, contextoInscricao });
   const pesoMaximo = obterPesoMaximoPergunta(pergunta);
   const payload = {
     prompt,
@@ -121,7 +194,19 @@ const avaliarRespostaAberta = async ({ inscricao, pergunta, resposta, edital }) 
 
   const rawResposta = await chamarServicoIA(payload);
   const notaBruta = rawResposta?.nota ?? rawResposta?.score;
-  const justificativa = rawResposta?.justificativa || rawResposta?.explicacao || '';
+  const alertas = Array.isArray(rawResposta?.alertas)
+    ? rawResposta.alertas.filter(item => typeof item === 'string' && item.trim())
+    : [];
+  const recomendacao = typeof rawResposta?.recomendacao === 'string' ? rawResposta.recomendacao : '';
+  const justificativaBase = rawResposta?.justificativa || rawResposta?.explicacao || '';
+  const justificativa = [
+    justificativaBase,
+    alertas.length ? `Alertas: ${alertas.join(' | ')}` : '',
+    recomendacao ? `Recomendação: ${recomendacao}` : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
   const notaSanitizada = sanitizeNumber(notaBruta);
 
   if (notaSanitizada < 0 || notaSanitizada > pesoMaximo) {
