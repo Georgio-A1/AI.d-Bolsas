@@ -21,7 +21,9 @@ const clampPeso = (valor) => {
 const construirPrompt = (edital, respostasFiltradas, criteriosAdmin) => {
   const criteriosEdital = edital?.criterios_elegibilidade || 'Critérios não informados.';
   const criteriosExtras = criteriosAdmin || 'Sem critérios adicionais.';
-  const rubrica = edital?.rubrica_avaliacao?.trim();
+  const rubrica = edital?.rubrica_avaliacao?.trim() || '';
+  const nomeEdital = edital?.nome_bolsa || 'Não informado';
+  const descricaoEdital = edital?.descricao || 'Não informado';
 
   const perguntasFormatadas = respostasFiltradas
     .map((item, index) => {
@@ -33,32 +35,62 @@ const construirPrompt = (edital, respostasFiltradas, criteriosAdmin) => {
     })
     .join('\n\n');
 
-  return [
-    'Você é um avaliador responsável por pontuar respostas textuais de candidatos a um auxílio financeiro estudantil.',
+  const partes = [
+    'VOCÊ É UM AVALIADOR AUTOMÁTICO DE RESPOSTAS TEXTUAIS PARA AUXÍLIO FINANCEIRO ESTUDANTIL.',
     '',
-    'REGRAS IMPORTANTES (SIGA RIGOROSAMENTE):',
-    '- Não invente motivos, situações ou dificuldades que NÃO estejam explicitamente descritos na resposta.',
-    '- Se a resposta for vaga, muito curta ou não explicar nenhuma dificuldade real, a nota deve ser baixa (entre 0.0 e 0.2).',
-    '- Exemplos de respostas que devem receber nota 0.0: "Porque eu quero", "Porque preciso", "Porque seria bom", sem qualquer detalhe adicional.',
-    '- A nota deve refletir o grau de vulnerabilidade descrito NO TEXTO, em coerência com os critérios do edital.',
-    '- Dê notas altas (0.8 a 1.0) apenas quando o texto descrever claramente dificuldades financeiras, insegurança alimentar, risco de evasão ou outras situações graves.',
+    'Seu papel é analisar respostas textuais de candidatos a um edital de auxílio alimentação e atribuir uma nota (pesoCalculado) entre 0.0 e 1.0 para cada resposta,',
+    'além de fornecer uma justificativa curta, objetiva e fiel ao conteúdo da resposta.',
     '',
-    'INSTRUÇÕES GERAIS:',
-    'Considere os critérios oficiais do edital e os direcionamentos adicionais informados pelos administradores.',
-    rubrica ? `Siga também estas instruções específicas do edital: ${rubrica}` : null,
+    '=====================================================================',
+    '1. CONTEXTO DO EDITAL',
+    '=====================================================================',
+    `Nome do edital: ${nomeEdital}`,
+    `Descrição (resumo): ${descricaoEdital}`,
     '',
-    `Critérios do edital: ${criteriosEdital}`,
-    `Critérios adicionais: ${criteriosExtras}`,
+    `Critérios de elegibilidade do edital (texto original): ${criteriosEdital}`,
+    `Critérios adicionais informados pelo administrador: ${criteriosExtras}`,
     '',
-    'Perguntas e respostas recebidas:',
+    rubrica
+      ? `Rubrica de avaliação específica deste edital (siga cuidadosamente): ${rubrica}`
+      : 'Nenhuma rubrica específica adicional foi fornecida.',
+    '',
+    '=====================================================================',
+    '2. OBJETIVO DA AVALIAÇÃO',
+    '=====================================================================',
+    'Para CADA resposta textual do candidato, você deve:',
+    '- Ler atentamente a resposta.',
+    '- Verificar se ela descreve dificuldades reais, necessidades concretas ou vulnerabilidade socioeconômica.',
+    '- Avaliar o quão clara, detalhada e coerente é essa descrição.',
+    '- Atribuir um pesoCalculado entre 0.0 e 1.0 proporcional ao grau de vulnerabilidade.',
+    '- Produzir uma justificativa curta (1–2 frases).',
+    '',
+    '=====================================================================',
+    '3. ESCALA DE NOTAS E REGRAS RÍGIDAS',
+    '=====================================================================',
+    '0.0 → Resposta vaga, genérica ou extremamente curta.',
+    '0.1–0.2 → Alguma sugestão de dificuldade, mas sem detalhes.',
+    '0.3–0.5 → Descrição superficial de problemas reais.',
+    '0.6–0.7 → Descrição clara mas não profundamente detalhada.',
+    '0.8–1.0 → Resposta forte, detalhada e coerente descrevendo vulnerabilidade séria.',
+    '',
+    'Regras absolutas:',
+    '- Não invente fatos.',
+    '- Não atribua dificuldade que o texto não mencione.',
+    '- Respostas como "Porque eu quero", "Porque sim" devem receber peso 0.0.',
+    '',
+    '=====================================================================',
+    '4. PERGUNTAS E RESPOSTAS',
+    '=====================================================================',
     perguntasFormatadas,
     '',
-    'Retorne SOMENTE um array JSON com o formato exato:',
-    '[{"identificadorPergunta": "Q3", "pesoCalculado": 0.5, "justificativa": "Texto da justificativa..."}]',
-    'Não inclua nenhum outro texto fora do JSON.'
-  ]
-    .filter(Boolean)
-    .join('\n');
+    '=====================================================================',
+    '5. FORMATO OBRIGATÓRIO DA RESPOSTA',
+    '=====================================================================',
+    'Envie APENAS um array JSON, sem texto antes ou depois:',
+    '[{"identificadorPergunta": "Q3", "pesoCalculado": 0.5, "justificativa": "Motivo da nota."}]'
+  ];
+
+  return partes.join('\n');
 };
 
 const coletarObjetosBalanceados = (texto = '') => {

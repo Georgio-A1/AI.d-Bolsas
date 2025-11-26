@@ -1,329 +1,78 @@
-diff --git a/backend/services/avaliacaoIAService.js b/backend/services/avaliacaoIAService.js
-index b0412f3fb9215236b3c79a6a3ede70b09048b915..b11757f622b1e622e39697c6fdf8db7238110bd4 100644
---- a/backend/services/avaliacaoIAService.js
-+++ b/backend/services/avaliacaoIAService.js
-@@ -1,78 +1,198 @@
- const AvaliacaoIA = require('../models/AvaliacaoIA');
- const { calcularPontuacaoInscricao } = require('../utils/calcularPontuacaoInscricao');
+diff --git a/backend/services/avaliacaoIA.js b/backend/services/avaliacaoIA.js
+index aadb6a14a75a0e860dd97cc281e6206458bbe61d..c3d078fb3942eea3cf0dbbe3a32312fd74044c48 100644
+--- a/backend/services/avaliacaoIA.js
++++ b/backend/services/avaliacaoIA.js
+@@ -11,59 +11,64 @@ const executarFetch = (...args) => {
  
--const TIPOS_ABERTOS = new Set(['texto_curto', 'texto_longo']);
--const STATUS_AVALIACAO_IA = {
--  NAO_INICIADA: 'nao_iniciada',
--  PROCESSANDO: 'em_processamento',
-+const TIPOS_ABERTOS = new Set(['texto_curto', 'texto_longo']);
-+const TIPOS_CONTEXTO = new Set(['sim_nao', 'numero', 'unica_escolha', 'multipla_escolha', 'escala_likert']);
-+const STATUS_AVALIACAO_IA = {
-+  NAO_INICIADA: 'nao_iniciada',
-+  PROCESSANDO: 'em_processamento',
-   CONCLUIDA: 'concluida',
-   ERRO: 'erro'
- };
- 
- const sanitizeNumber = (value) => {
-   const parsed = Number(value);
-   if (!Number.isFinite(parsed)) {
-     throw new Error('IA retornou uma nota inválida.');
+ const clampPeso = (valor) => {
+   if (typeof valor !== 'number' || Number.isNaN(valor)) {
+     return 0;
    }
-   return parsed;
+   if (valor < 0) return 0;
+   if (valor > 1) return 1;
+   return Number(valor);
  };
  
- const obterPesoMaximoPergunta = (pergunta = {}) => {
-   if (!pergunta) return 0;
-   switch (pergunta.subtipo) {
-     case 'sim_nao':
-       return Math.max(pergunta.pesoSim || 0, pergunta.pesoNao || 0, 0);
-     case 'unica_escolha':
-       return (pergunta.opcoes || []).reduce((max, op) => Math.max(max, op.peso || 0), 0);
-     case 'multipla_escolha':
-       return (pergunta.opcoes || []).reduce((total, op) => total + (op.peso || 0), 0);
-     case 'numero':
-     case 'escala_likert':
-       if (pergunta.faixasNota && pergunta.faixasNota.length > 0) {
-         return pergunta.faixasNota.reduce((max, faixa) => Math.max(max, faixa.peso || 0), 0);
-       }
-       return pergunta.valorFinal || 1;
-     default:
-       return pergunta.valorFinal || pergunta.pesoMaximo || 1;
-   }
- };
+ const construirPrompt = (edital, respostasFiltradas, criteriosAdmin) => {
+   const criteriosEdital = edital?.criterios_elegibilidade || 'Critérios não informados.';
+   const criteriosExtras = criteriosAdmin || 'Sem critérios adicionais.';
+   const rubrica = edital?.rubrica_avaliacao?.trim();
  
--const montarPrompt = ({ pergunta, resposta, edital }) => {
--  const contexto = [
--    edital?.nome_bolsa ? `Edital: ${edital.nome_bolsa}` : null,
--    edital?.descricao ? `Descrição: ${edital.descricao}` : null
--  ].filter(Boolean).join('\n');
--
+   const perguntasFormatadas = respostasFiltradas
+     .map((item, index) => {
+       return [
+         `${index + 1}. ID: ${item.identificadorPergunta}`,
+         `Pergunta: ${item.textoPergunta}`,
+         `Resposta do candidato: ${item.resposta}`
+       ].join('\n');
+     })
+     .join('\n\n');
+ 
 -  return [
--    'Avalie a resposta textual do candidato considerando os critérios do edital.',
--    'Retorne apenas JSON com os campos { "nota": number, "justificativa": string }.',
--    contexto,
--    `Pergunta: ${pergunta.texto}`,
--    `Resposta do candidato: ${resposta.resposta}`
--  ].filter(Boolean).join('\n');
--};
-+const normalizarOpcao = (opcao) => {
-+  if (!opcao) return '';
-+  if (typeof opcao === 'string' || typeof opcao === 'number' || typeof opcao === 'boolean') {
-+    return opcao.toString();
-+  }
-+  if (opcao.texto) return opcao.texto;
-+  return JSON.stringify(opcao);
-+};
-+
-+const normalizarNumero = (valor) => {
-+  if (valor === undefined || valor === null) return null;
-+  const limpo = valor.toString().replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '');
-+  const numero = Number(limpo);
-+  return Number.isFinite(numero) ? numero : null;
-+};
-+
-+const extrairLimiteRenda = (criterios = '') => {
-+  if (!criterios) return null;
-+
-+  const texto = criterios.toString();
-+  const regexAlvo = [
-+    /não\s+excedente[^R$0-9]*R?\$?\s*([\d.,]+)/i,
-+    /não\s+deve\s+exceder[^R$0-9]*R?\$?\s*([\d.,]+)/i,
-+    /até[^R$0-9]*R?\$?\s*([\d.,]+)/i,
-+    /limite[^R$0-9]*R?\$?\s*([\d.,]+)/i
-+  ];
-+
-+  for (const regex of regexAlvo) {
-+    const encontrado = regex.exec(texto);
-+    if (encontrado?.[1]) {
-+      const valor = normalizarNumero(encontrado[1]);
-+      if (valor !== null) return valor;
-+    }
-+  }
-+
-+  const fatorSalario = /([\d.,]+)\s*sal[aá]rios?/i.exec(texto);
-+  const salarioBase = /sal[aá]rio[^=]*=\s*R?\$?\s*([\d.,]+)/i.exec(texto);
-+  if (fatorSalario?.[1] && salarioBase?.[1]) {
-+    const multiplicador = normalizarNumero(fatorSalario[1]);
-+    const base = normalizarNumero(salarioBase[1]);
-+    if (multiplicador !== null && base !== null) {
-+      return multiplicador * base;
-+    }
-+  }
-+
-+  const moedas = [...texto.matchAll(/R?\$?\s*([\d.,]{3,})/g)]
-+    .map(match => normalizarNumero(match[1]))
-+    .filter(valor => valor !== null);
-+
-+  if (moedas.length) {
-+    return Math.max(...moedas);
-+  }
-+
-+  return null;
-+};
-+
-+const formatarRespostaObjetiva = (pergunta, respostaBruta) => {
-+  if (!pergunta) return '';
-+  const resposta = Array.isArray(respostaBruta) ? respostaBruta : [respostaBruta];
-+  const opcoes = pergunta.opcoes || [];
-+
-+  switch (pergunta.subtipo) {
-+    case 'sim_nao':
-+      return respostaBruta === 'sim' ? 'Sim' : respostaBruta === 'nao' ? 'Não' : normalizarOpcao(respostaBruta);
-+    case 'unica_escolha': {
-+      const encontrada = opcoes.find(op => op._id?.toString() === respostaBruta?.toString());
-+      return encontrada ? normalizarOpcao(encontrada) : normalizarOpcao(respostaBruta);
-+    }
-+    case 'multipla_escolha': {
-+      const valores = resposta
-+        .map(valor => {
-+          const encontrada = opcoes.find(op => op._id?.toString() === valor?.toString());
-+          return encontrada ? normalizarOpcao(encontrada) : normalizarOpcao(valor);
-+        })
-+        .filter(Boolean);
-+      return valores.length ? valores.join(', ') : '';
-+    }
-+    case 'escala_likert':
-+    case 'numero':
-+      return normalizarOpcao(respostaBruta);
-+    default:
-+      return normalizarOpcao(respostaBruta);
-+  }
-+};
-+
-+const montarContextoInscricao = ({ perguntas = [], respostas = [], perguntaAtualId }) => {
-+  if (!respostas.length || !perguntas.length) return [];
-+
-+  const perguntasPorId = new Map(perguntas.map(p => [p.id, p]));
-+
-+  return respostas
-+    .filter(resposta => resposta.identificadorPergunta !== perguntaAtualId && TIPOS_CONTEXTO.has(resposta.tipoResposta))
-+    .map(resposta => {
-+      const pergunta = perguntasPorId.get(resposta.identificadorPergunta);
-+      if (!pergunta) return null;
-+      const valor = formatarRespostaObjetiva(pergunta, resposta.resposta);
-+      if (!valor) return null;
-+      return `- ${pergunta.texto}: ${valor}`;
-+    })
-+    .filter(Boolean);
-+};
-+
-+const montarPrompt = ({ pergunta, resposta, edital, contextoInscricao = [], limiteRenda }) => {
-+  const contextoEdital = [
-+    edital?.nome_bolsa ? `Edital: ${edital.nome_bolsa}` : null,
-+    edital?.descricao ? `Descrição: ${edital.descricao}` : null,
-+    edital?.criterios_elegibilidade ? `Critérios do edital: ${edital.criterios_elegibilidade}` : null,
-+    edital?.rubrica_avaliacao ? `Rubrica de avaliação do edital (siga estas instruções ao julgar): ${edital.rubrica_avaliacao}` : null
-+  ]
-+    .filter(Boolean)
-+    .join('\n');
-+
-+  const blocoLimiteRenda = typeof limiteRenda === 'number'
-+    ? `Limite de renda per capita detectado nos critérios: R$ ${limiteRenda.toFixed(2)} por pessoa. Se qualquer resposta declarar renda acima deste valor, marque como incoerência e recomende rejeição.`
-+    : null;
-+
-+  const blocoContexto = contextoInscricao.length
-+    ? ['Contexto da inscrição (respostas objetivas):', ...contextoInscricao].join('\n')
-+    : null;
-+
+-    'Você é um avaliador responsável por pontuar respostas textuais de candidatos a um auxílio financeiro estudantil.',
+-    '',
+-    'REGRAS IMPORTANTES (SIGA RIGOROSAMENTE):',
+-    '- Não invente motivos, situações ou dificuldades que NÃO estejam explicitamente descritos na resposta.',
+-    '- Se a resposta for vaga, muito curta ou não explicar nenhuma dificuldade real, a nota deve ser baixa (entre 0.0 e 0.2).',
+-    '- Exemplos de respostas que devem receber nota 0.0: "Porque eu quero", "Porque preciso", "Porque seria bom", sem qualquer detalhe adicional.',
+-    '- A nota deve refletir o grau de vulnerabilidade descrito NO TEXTO, em coerência com os critérios do edital.',
+-    '- Dê notas altas (0.8 a 1.0) apenas quando o texto descrever claramente dificuldades financeiras, insegurança alimentar, risco de evasão ou outras situações graves.',
 +  return [
-+    'Avalie a resposta textual do candidato considerando coerência com o contexto da inscrição e as regras do edital.',
-+    'Retorne apenas JSON com os campos { "nota": number, "justificativa": string, "alertas": string[], "recomendacao": "aprovar"|"rejeitar"|"revisar" }.',
-+    'Destaque incoerências entre o texto, as respostas objetivas e os critérios do edital na justificativa ou em alertas. Se a renda declarada no contexto ultrapassar o limite do edital, inclua um alerta claro e defina a recomendação como "rejeitar".',
-+    contextoEdital,
-+    blocoLimiteRenda,
-+    blocoContexto,
-+    `Pergunta: ${pergunta.texto}`,
-+    `Resposta do candidato: ${resposta.resposta}`
-+  ]
-+    .filter(Boolean)
-+    .join('\n\n');
-+};
- 
- const chamarServicoIA = async (payload) => {
-   const endpoint = process.env.IA_SERVICE_URL;
-   if (!endpoint) {
-     throw new Error('IA_SERVICE_URL não está configurada.');
-   }
- 
-   const headers = { 'Content-Type': 'application/json' };
-   if (process.env.IA_SERVICE_TOKEN) {
-     headers.Authorization = `Bearer ${process.env.IA_SERVICE_TOKEN}`;
-   }
- 
-   const resposta = await fetch(endpoint, {
-     method: 'POST',
-     headers,
-     body: JSON.stringify(payload)
-   });
- 
-   const texto = await resposta.text();
-   let corpo;
-   try {
-     corpo = texto ? JSON.parse(texto) : {};
-   } catch (err) {
-     throw new Error('Resposta do serviço de IA não é um JSON válido.');
-   }
-@@ -87,63 +207,98 @@ const chamarServicoIA = async (payload) => {
- 
- const registrarHistorico = async ({
-   inscricaoId,
-   perguntaId,
-   prompt,
-   respostaIA,
-   notaValidada,
-   justificativa,
-   modeloUtilizado,
-   statusExecucao,
-   erroReportado
- }) => {
-   await AvaliacaoIA.create({
-     inscricaoId,
-     perguntaId,
-     prompt,
-     respostaIA,
-     notaValidada,
-     justificativa,
-     modeloUtilizado,
-     statusExecucao,
-     erroReportado
-   });
++    'Você é um avaliador responsável por pontuar respostas textuais de candidatos a um auxílio financeiro estudantil.',
++    '',
++    'REGRAS IMPORTANTES (SIGA RIGOROSAMENTE):',
++    '- ETAPA 1: verifique se a resposta descreve alguma dificuldade real com detalhes específicos. Se NÃO descrever nenhuma dificuldade concreta, atribua pesoCalculado = 0.0.',
++    '- Não invente motivos, situações ou dificuldades que NÃO estejam explicitamente descritos na resposta.',
++    '- Respostas vagas, curtas ou genéricas recebem pesoCalculado = 0.0. Exemplos: "Porque eu quero", "Porque preciso", "Porque seria bom", "Porque é importante" ou qualquer variação sem detalhes.',
++    '- Se o texto tiver menos de 20 caracteres ou repetir apenas frases motivacionais/genéricas, atribua pesoCalculado = 0.0.',
++    '- A nota deve refletir o grau de vulnerabilidade descrito NO TEXTO, em coerência com os critérios do edital.',
++    '- Dê notas altas (0.8 a 1.0) apenas quando o texto descrever claramente dificuldades financeiras, insegurança alimentar, risco de evasão ou outras situações graves.',
++    '- A justificativa deve citar quais trechos da resposta sustentam o peso atribuído. Se não houver trechos válidos, declare que não há detalhes e mantenha pesoCalculado = 0.0.',
++    '- Nunca use como justificativa textos copiados do próprio prompt ou frases genéricas como "a nota deve refletir..."; cite ou reconheça a ausência de detalhes da resposta do candidato.',
++    '- Não copie a resposta original; produza justificativa resumida em 1-2 frases objetivas.',
++    '- Para cada pergunta textual avaliada, retorne um objeto com identificadorPergunta, pesoCalculado e justificativa seguindo as regras acima. Não pule nenhuma pergunta textual.',
+     '',
+     'INSTRUÇÕES GERAIS:',
+     'Considere os critérios oficiais do edital e os direcionamentos adicionais informados pelos administradores.',
+     rubrica ? `Siga também estas instruções específicas do edital: ${rubrica}` : null,
+     '',
+     `Critérios do edital: ${criteriosEdital}`,
+     `Critérios adicionais: ${criteriosExtras}`,
+     '',
+     'Perguntas e respostas recebidas:',
+     perguntasFormatadas,
+     '',
+     'Retorne SOMENTE um array JSON com o formato exato:',
+     '[{"identificadorPergunta": "Q3", "pesoCalculado": 0.5, "justificativa": "Texto da justificativa..."}]',
+     'Não inclua nenhum outro texto fora do JSON.'
+   ]
+     .filter(Boolean)
+     .join('\n');
  };
  
--const avaliarRespostaAberta = async ({ inscricao, pergunta, resposta, edital }) => {
--  const prompt = montarPrompt({ pergunta, resposta, edital });
--  const pesoMaximo = obterPesoMaximoPergunta(pergunta);
--  const payload = {
--    prompt,
--    perguntaId: pergunta.id,
--    pesoMaximo,
-+const avaliarRespostaAberta = async ({ inscricao, pergunta, resposta, edital }) => {
-+  const contextoInscricao = montarContextoInscricao({
-+    perguntas: edital?.perguntas,
-+    respostas: inscricao?.respostas,
-+    perguntaAtualId: pergunta.id
-+  });
-+  const limiteRenda = extrairLimiteRenda(edital?.criterios_elegibilidade);
-+
-+  const prompt = montarPrompt({ pergunta, resposta, edital, contextoInscricao, limiteRenda });
-+  const pesoMaximo = obterPesoMaximoPergunta(pergunta);
-+  const payload = {
-+    prompt,
-+    perguntaId: pergunta.id,
-+    pesoMaximo,
-     resposta: resposta.resposta
-   };
+ const coletarObjetosBalanceados = (texto = '') => {
+   const objetos = [];
+   let profundidade = 0;
+   let inicio = -1;
  
--  const rawResposta = await chamarServicoIA(payload);
-+  let rawResposta;
-+  try {
-+    rawResposta = await chamarServicoIA(payload);
-+  } catch (error) {
-+    await registrarHistorico({
-+      inscricaoId: inscricao._id,
-+      perguntaId: pergunta.id,
-+      prompt,
-+      respostaIA: { erro: error.message },
-+      notaValidada: null,
-+      justificativa: '',
-+      modeloUtilizado: null,
-+      statusExecucao: 'erro',
-+      erroReportado: error.message
-+    });
-+    throw error;
-+  }
-   const notaBruta = rawResposta?.nota ?? rawResposta?.score;
--  const justificativa = rawResposta?.justificativa || rawResposta?.explicacao || '';
-+  const alertas = Array.isArray(rawResposta?.alertas)
-+    ? rawResposta.alertas.filter(item => typeof item === 'string' && item.trim())
-+    : [];
-+  const recomendacao = typeof rawResposta?.recomendacao === 'string' ? rawResposta.recomendacao : '';
-+  const justificativaBase = rawResposta?.justificativa || rawResposta?.explicacao || '';
-+  const justificativa = [
-+    justificativaBase,
-+    alertas.length ? `Alertas: ${alertas.join(' | ')}` : '',
-+    recomendacao ? `Recomendação: ${recomendacao}` : ''
-+  ]
-+    .filter(Boolean)
-+    .join(' ')
-+    .trim();
-   const notaSanitizada = sanitizeNumber(notaBruta);
- 
-   if (notaSanitizada < 0 || notaSanitizada > pesoMaximo) {
-     throw new Error(`Nota fora do intervalo permitido (0 - ${pesoMaximo}).`);
-   }
- 
-   const resultado = {
-     nota: notaSanitizada,
-     justificativa: justificativa?.toString().trim() || '',
-     prompt,
-     rawResposta,
-     modelo: rawResposta?.modelo || rawResposta?.model || null
-   };
- 
-   await registrarHistorico({
-     inscricaoId: inscricao._id,
-     perguntaId: pergunta.id,
-     prompt,
-     respostaIA: rawResposta,
-     notaValidada: resultado.nota,
-     justificativa: resultado.justificativa,
-     modeloUtilizado: resultado.modelo,
-     statusExecucao: 'sucesso'
-   });
- 
+   for (let i = 0; i < texto.length; i += 1) {
