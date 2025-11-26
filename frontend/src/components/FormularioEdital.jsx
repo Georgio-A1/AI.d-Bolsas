@@ -249,6 +249,23 @@ const FormularioEdital = ({ modo, formData, setFormData, onSubmit, edital }) => 
           />
         </div>
 
+        <div className="md:col-span-2">
+          <label className="block font-semibold text-gray-700 mb-1">
+            Rubrica de Avaliação (instruções específicas):
+          </label>
+          <textarea
+            name="rubrica_avaliacao"
+            value={formData.rubrica_avaliacao}
+            onChange={handleChange}
+            rows={3}
+            placeholder="Ex.: Explique o peso de cada pergunta, critérios de incoerência a destacar e exemplos de respostas insuficientes."
+            className="w-full border border-gray-300 rounded-md px-3 py-2 shadow-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-400"
+          />
+          <small className="text-gray-500 text-sm">
+            Campo para orientar a correção do edital (ex.: regras de renda, prioridade de grupos, como interpretar cada pergunta).
+          </small>
+        </div>
+
         {/* Campo para upload e visualização do PDF do edital */}
         <div className="md:col-span-2">
           <label className="block font-semibold text-gray-700 mb-1">

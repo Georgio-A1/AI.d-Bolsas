@@ -52,6 +52,7 @@ const EditarEdital = () => {
 
         setFormData({
           ...data,
+          rubrica_avaliacao: data.rubrica_avaliacao || '',
           perguntas: perguntasReconstruidas,
           documentos_exigidos: data.documentos_exigidos || [],
           formula_avaliacao: data.formula_avaliacao || '',

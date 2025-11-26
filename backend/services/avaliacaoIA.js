@@ -19,8 +19,10 @@ const clampPeso = (valor) => {
 };
 
 const construirPrompt = (edital, respostasFiltradas, criteriosAdmin) => {
-  const criteriosEdital = edital?.criterios_elegibilidade || 'Critérios não informados.';
+  const criteriosEdital =
+    edital?.criterios_elegibilidade || 'Critérios não informados.';
   const criteriosExtras = criteriosAdmin || 'Sem critérios adicionais.';
+  const rubrica = edital?.rubrica_avaliacao?.trim();
 
   const perguntasFormatadas = respostasFiltradas
     .map((item, index) => {
@@ -35,6 +37,9 @@ const construirPrompt = (edital, respostasFiltradas, criteriosAdmin) => {
   return [
     'Você é um avaliador responsável por pontuar respostas textuais de candidatos.',
     'Considere os critérios oficiais do edital e os direcionamentos adicionais informados pelos administradores.',
+    rubrica
+      ? `Siga também estas instruções específicas do edital: ${rubrica}`
+      : null,
     'Atribua um peso entre 0 e 1 para cada resposta e produza uma justificativa curta.',
     '',
     `Critérios do edital: ${criteriosEdital}`,
@@ -46,7 +51,9 @@ const construirPrompt = (edital, respostasFiltradas, criteriosAdmin) => {
     'Retorne **somente** um array JSON com o formato:',
     '[{"identificadorPergunta": "Q1", "pesoCalculado": 0.5, "justificativa": "..."}]',
     'Não inclua nenhum outro texto fora do JSON.'
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 };
 
 const interpretarRespostaIA = (conteudo) => {
@@ -61,14 +68,18 @@ const interpretarRespostaIA = (conteudo) => {
     }
 
     return parsed
-      .filter(item => item?.identificadorPergunta)
-      .map(item => ({
+      .filter((item) => item?.identificadorPergunta)
+      .map((item) => ({
         identificadorPergunta: item.identificadorPergunta,
         pesoCalculado: clampPeso(Number(item.pesoCalculado)),
-        justificativa: typeof item.justificativa === 'string' ? item.justificativa : ''
+        justificativa:
+          typeof item.justificativa === 'string' ? item.justificativa : ''
       }));
   } catch (error) {
-    console.error('[avaliacaoIA] Não foi possível interpretar o retorno do provedor', { mensagem: error.message });
+    console.error(
+      '[avaliacaoIA] Não foi possível interpretar o retorno do provedor',
+      { mensagem: error.message }
+    );
     return [];
   }
 };
@@ -106,22 +117,31 @@ const chamarProvedor = async (prompt) => {
   return interpretarRespostaIA(conteudo);
 };
 
-const avaliarRespostasTextuais = async (edital, respostas = [], criteriosAdmin = '') => {
+const avaliarRespostasTextuais = async (
+  edital,
+  respostas = [],
+  criteriosAdmin = ''
+) => {
   if (!edital || !Array.isArray(edital.perguntas)) {
     console.warn('[avaliacaoIA] Edital sem perguntas. Avaliação ignorada.');
     return [];
   }
 
-  const perguntasTextuais = edital.perguntas.filter(pergunta => SUBTIPOS_TEXTUAIS.has(pergunta.subtipo));
+  const perguntasTextuais = edital.perguntas.filter((pergunta) =>
+    SUBTIPOS_TEXTUAIS.has(pergunta.subtipo)
+  );
   if (perguntasTextuais.length === 0) {
     return [];
   }
 
   const respostasFiltradas = respostas
-    .map(resposta => {
-      const identificador = resposta.perguntaId || resposta.identificadorPergunta;
+    .map((resposta) => {
+      const identificador =
+        resposta.perguntaId || resposta.identificadorPergunta;
       const perguntaOriginal = perguntasTextuais.find(
-        pergunta => pergunta.id === identificador || pergunta._id?.toString() === identificador
+        (pergunta) =>
+          pergunta.id === identificador ||
+          pergunta._id?.toString() === identificador
       );
       if (!perguntaOriginal) {
         return null;

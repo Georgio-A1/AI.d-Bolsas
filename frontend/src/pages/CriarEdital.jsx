@@ -9,6 +9,7 @@ const CriarEdital = () => {
     nome_bolsa: '',
     descricao: '',
     criterios_elegibilidade: '',
+    rubrica_avaliacao: '',
     periodo_letivo: '',
     data_inicio_inscricao: '',
     data_fim_inscricao: '',

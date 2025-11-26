@@ -5,6 +5,7 @@ const editalSchema = new mongoose.Schema(
     nome_bolsa: { type: String, required: true },
     descricao: { type: String, required: true },
     criterios_elegibilidade: { type: String, required: true },
+    rubrica_avaliacao: { type: String },
     periodo_letivo: { type: String, required: true },
     data_inicio_inscricao: { type: Date, required: true },
     data_fim_inscricao: { type: Date, required: true },
