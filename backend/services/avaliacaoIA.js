@@ -19,8 +19,7 @@ const clampPeso = (valor) => {
 };
 
 const construirPrompt = (edital, respostasFiltradas, criteriosAdmin) => {
-  const criteriosEdital =
-    edital?.criterios_elegibilidade || 'Critérios não informados.';
+  const criteriosEdital = edital?.criterios_elegibilidade || 'Critérios não informados.';
   const criteriosExtras = criteriosAdmin || 'Sem critérios adicionais.';
   const rubrica = edital?.rubrica_avaliacao?.trim();
 
@@ -37,9 +36,7 @@ const construirPrompt = (edital, respostasFiltradas, criteriosAdmin) => {
   return [
     'Você é um avaliador responsável por pontuar respostas textuais de candidatos.',
     'Considere os critérios oficiais do edital e os direcionamentos adicionais informados pelos administradores.',
-    rubrica
-      ? `Siga também estas instruções específicas do edital: ${rubrica}`
-      : null,
+    rubrica ? `Siga também estas instruções específicas do edital: ${rubrica}` : null,
     'Atribua um peso entre 0 e 1 para cada resposta e produza uma justificativa curta.',
     '',
     `Critérios do edital: ${criteriosEdital}`,
@@ -51,9 +48,95 @@ const construirPrompt = (edital, respostasFiltradas, criteriosAdmin) => {
     'Retorne **somente** um array JSON com o formato:',
     '[{"identificadorPergunta": "Q1", "pesoCalculado": 0.5, "justificativa": "..."}]',
     'Não inclua nenhum outro texto fora do JSON.'
-  ]
-    .filter(Boolean)
-    .join('\n');
+  ].filter(Boolean).join('\n');
+};
+
+const coletarObjetosBalanceados = (texto = '') => {
+  const objetos = [];
+  let profundidade = 0;
+  let inicio = -1;
+
+  for (let i = 0; i < texto.length; i += 1) {
+    const char = texto[i];
+    if (char === '{') {
+      if (profundidade === 0) inicio = i;
+      profundidade += 1;
+    } else if (char === '}') {
+      if (profundidade > 0) {
+        profundidade -= 1;
+        if (profundidade === 0 && inicio !== -1) {
+          objetos.push(texto.slice(inicio, i + 1));
+          inicio = -1;
+        }
+      }
+    }
+  }
+
+  return objetos;
+};
+
+/**
+ * Versão mais tolerante de parser para arrays JSON vindos da IA.
+ * Tenta:
+ *  - parse direto
+ *  - só o que está entre o primeiro "[" e o último "]"
+ *  - remover vírgulas antes de "]"
+ *  - como último recurso, monta um array com objetos { ... } isolados
+ */
+const parseJsonArray = (texto = '') => {
+  const tentarParse = (valor) => {
+    try {
+      const parsed = JSON.parse(valor);
+      return Array.isArray(parsed) ? parsed : null;
+    } catch (err) {
+      return null;
+    }
+  };
+
+  const limpar = (valor) => valor
+    .trim()
+    .replace(/^```(?:json)?/i, '')
+    .replace(/```$/, '')
+    .trim();
+
+  let limpo = limpar(texto);
+
+  // 1) Tentar parse direto
+  let parsed = tentarParse(limpo);
+  if (parsed) return parsed;
+
+  // 2) Isolar o trecho entre o primeiro "[" e o último "]"
+  const inicio = limpo.indexOf('[');
+  const fim = limpo.lastIndexOf(']');
+  if (inicio !== -1 && fim > inicio) {
+    const janela = limpo.slice(inicio, fim + 1);
+
+    // 2.1) Tentar parse da janela
+    parsed = tentarParse(janela);
+    if (parsed) return parsed;
+
+    // 2.2) Tentar remover vírgulas antes de "]"
+    const semVirgulaFinal = janela.replace(/,(\s*])/g, '$1');
+    parsed = tentarParse(semVirgulaFinal);
+    if (parsed) return parsed;
+  }
+
+  // 3) Último recurso: extrair objetos { ... } isolados e montar um array
+  const objetos = coletarObjetosBalanceados(limpo);
+  if (objetos.length) {
+    const arr = [];
+    for (const trecho of objetos) {
+      try {
+        const obj = JSON.parse(trecho);
+        arr.push(obj);
+      } catch (e) {
+        // ignora objetos quebrados individualmente
+      }
+    }
+    if (arr.length) return arr;
+  }
+
+  return null;
 };
 
 const interpretarRespostaIA = (conteudo) => {
@@ -61,27 +144,41 @@ const interpretarRespostaIA = (conteudo) => {
     return [];
   }
 
-  try {
-    const parsed = JSON.parse(conteudo);
-    if (!Array.isArray(parsed)) {
-      return [];
-    }
-
+  // 1) Tentativa principal: JSON "bonitinho" ou quase
+  const parsed = parseJsonArray(conteudo);
+  if (parsed) {
     return parsed
-      .filter((item) => item?.identificadorPergunta)
-      .map((item) => ({
+      .filter(item => item?.identificadorPergunta)
+      .map(item => ({
         identificadorPergunta: item.identificadorPergunta,
         pesoCalculado: clampPeso(Number(item.pesoCalculado)),
-        justificativa:
-          typeof item.justificativa === 'string' ? item.justificativa : ''
+        justificativa: typeof item.justificativa === 'string' ? item.justificativa : ''
       }));
-  } catch (error) {
-    console.error(
-      '[avaliacaoIA] Não foi possível interpretar o retorno do provedor',
-      { mensagem: error.message }
-    );
+  }
+
+  // 2) Fallback com regex (quando o modelo não respeita JSON direito)
+  const fallbackMatches = [];
+  const regex = /identificadorPergunta"\s*:\s*"([^"]+)"[\s\S]*?pesoCalculado"\s*:\s*([0-9]+(?:[.,][0-9]+)?)/g;
+  let match;
+  while ((match = regex.exec(conteudo)) !== null) {
+    const justificativaMatch = conteudo
+      .slice(match.index)
+      .match(/justificativa"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)/);
+    fallbackMatches.push({
+      identificadorPergunta: match[1],
+      pesoCalculado: clampPeso(Number(String(match[2]).replace(',', '.'))),
+      justificativa: justificativaMatch?.[1]?.replace(/\\"/g, '"') || ''
+    });
+  }
+
+  if (fallbackMatches.length === 0) {
+    console.error('[avaliacaoIA] Não foi possível interpretar o retorno do provedor', {
+      exemplo: conteudo.slice(0, 300)
+    });
     return [];
   }
+
+  return fallbackMatches;
 };
 
 const chamarProvedor = async (prompt) => {
@@ -117,17 +214,13 @@ const chamarProvedor = async (prompt) => {
   return interpretarRespostaIA(conteudo);
 };
 
-const avaliarRespostasTextuais = async (
-  edital,
-  respostas = [],
-  criteriosAdmin = ''
-) => {
+const avaliarRespostasTextuais = async (edital, respostas = [], criteriosAdmin = '') => {
   if (!edital || !Array.isArray(edital.perguntas)) {
     console.warn('[avaliacaoIA] Edital sem perguntas. Avaliação ignorada.');
     return [];
   }
 
-  const perguntasTextuais = edital.perguntas.filter((pergunta) =>
+  const perguntasTextuais = edital.perguntas.filter(pergunta =>
     SUBTIPOS_TEXTUAIS.has(pergunta.subtipo)
   );
   if (perguntasTextuais.length === 0) {
@@ -135,13 +228,10 @@ const avaliarRespostasTextuais = async (
   }
 
   const respostasFiltradas = respostas
-    .map((resposta) => {
-      const identificador =
-        resposta.perguntaId || resposta.identificadorPergunta;
+    .map(resposta => {
+      const identificador = resposta.perguntaId || resposta.identificadorPergunta;
       const perguntaOriginal = perguntasTextuais.find(
-        (pergunta) =>
-          pergunta.id === identificador ||
-          pergunta._id?.toString() === identificador
+        pergunta => pergunta.id === identificador || pergunta._id?.toString() === identificador
       );
       if (!perguntaOriginal) {
         return null;
