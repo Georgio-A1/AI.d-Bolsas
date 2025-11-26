@@ -1,4 +1,4 @@
-const NORMALIZED_TEXTUAL_TYPES = ['texto_curto', 'texto_longo'];
+/* const NORMALIZED_TEXTUAL_TYPES = ['texto_curto', 'texto_longo'];
 
 const normalizarTexto = (texto) => {
   if (!texto || typeof texto !== 'string') return '';
@@ -39,3 +39,4 @@ const avaliarRespostasTextuais = async (
 };
 
 module.exports = { avaliarRespostasTextuais };
+ */

@@ -34,10 +34,18 @@ const construirPrompt = (edital, respostasFiltradas, criteriosAdmin) => {
     .join('\n\n');
 
   return [
-    'Você é um avaliador responsável por pontuar respostas textuais de candidatos.',
+    'Você é um avaliador responsável por pontuar respostas textuais de candidatos a um auxílio financeiro estudantil.',
+    '',
+    'REGRAS IMPORTANTES (SIGA RIGOROSAMENTE):',
+    '- Não invente motivos, situações ou dificuldades que NÃO estejam explicitamente descritos na resposta.',
+    '- Se a resposta for vaga, muito curta ou não explicar nenhuma dificuldade real, a nota deve ser baixa (entre 0.0 e 0.2).',
+    '- Exemplos de respostas que devem receber nota 0.0: "Porque eu quero", "Porque preciso", "Porque seria bom", sem qualquer detalhe adicional.',
+    '- A nota deve refletir o grau de vulnerabilidade descrito NO TEXTO, em coerência com os critérios do edital.',
+    '- Dê notas altas (0.8 a 1.0) apenas quando o texto descrever claramente dificuldades financeiras, insegurança alimentar, risco de evasão ou outras situações graves.',
+    '',
+    'INSTRUÇÕES GERAIS:',
     'Considere os critérios oficiais do edital e os direcionamentos adicionais informados pelos administradores.',
     rubrica ? `Siga também estas instruções específicas do edital: ${rubrica}` : null,
-    'Atribua um peso entre 0 e 1 para cada resposta e produza uma justificativa curta.',
     '',
     `Critérios do edital: ${criteriosEdital}`,
     `Critérios adicionais: ${criteriosExtras}`,
@@ -45,10 +53,12 @@ const construirPrompt = (edital, respostasFiltradas, criteriosAdmin) => {
     'Perguntas e respostas recebidas:',
     perguntasFormatadas,
     '',
-    'Retorne **somente** um array JSON com o formato:',
-    '[{"identificadorPergunta": "Q1", "pesoCalculado": 0.5, "justificativa": "..."}]',
+    'Retorne SOMENTE um array JSON com o formato exato:',
+    '[{"identificadorPergunta": "Q3", "pesoCalculado": 0.5, "justificativa": "Texto da justificativa..."}]',
     'Não inclua nenhum outro texto fora do JSON.'
-  ].filter(Boolean).join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 };
 
 const coletarObjetosBalanceados = (texto = '') => {
