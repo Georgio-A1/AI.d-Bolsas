@@ -147,6 +147,15 @@ const AvaliarInscricao = () => {
                       className="mt-1 block w-24 px-2 py-1 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
                     />
                   </label>
+
+                  {resposta.justificativaIA && (
+                    <div className="mt-3 rounded-md border border-blue-200 bg-blue-50 p-3">
+                      <p className="text-sm font-semibold text-blue-800">Explicação da IA para esta nota</p>
+                      <p className="mt-1 text-sm text-blue-900 whitespace-pre-line">
+                        {resposta.justificativaIA}
+                      </p>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <p><strong>Peso Calculado:</strong> {resposta.pesoCalculado}</p>
